@@ -2487,7 +2487,6 @@ static int sysutil_listen(lua_State * L)
 
 static int sysutil_lockfile(lua_State * L)
 {
-	char * fptr;
 	size_t msglen;
 	lua_Integer l_int;
 	struct timespec spec;
@@ -2496,7 +2495,6 @@ static int sysutil_lockfile(lua_State * L)
 
 	fd = -1;
 	msglen = 0;
-	fptr = NULL;
 	timeout = -1;
 
 	ntop = lua_gettop(L);
@@ -2511,19 +2509,7 @@ static int sysutil_lockfile(lua_State * L)
 	if (sysutil_isinteger(L, ntop, 3, &l_int))
 		timeout = (int) l_int;
 
-	msgptr = sysutil_isstring(L, ntop, 2, &msglen);
-	if (msgptr && msglen > 0) {
-		fptr = (char *) malloc(msglen + 1);
-		if (fptr == NULL) {
-			lua_pushnil(L);
-			lua_pushinteger(L, ENOMEM);
-			return 2;
-		}
-		memcpy(fptr, msgptr, msglen);
-		fptr[msglen] = '\0';
-	}
-
-	fd = open(filp, O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0644);
+	fd = open(filp, O_RDWR | O_CLOEXEC | O_CREAT | O_EXCL, 0644);
 	if (fd == -1) {
 		int error;
 
@@ -2531,19 +2517,17 @@ static int sysutil_lockfile(lua_State * L)
 		if (error != EEXIST) {
 			lua_pushnil(L);
 			lua_pushinteger(L, error);
-			free(fptr);
 			return 2;
 		}
 
-		spec.tv_sec = 0; /* delay 0.15 second */
-		spec.tv_nsec = 150 * 1000000;
+		spec.tv_sec = 0; /* delay 0.1 second */
+		spec.tv_nsec = 100 * 1000000;
 		nanosleep(&spec, NULL);
-		fd = open(filp, O_WRONLY | O_CLOEXEC);
+		fd = open(filp, O_RDWR | O_CLOEXEC);
 		if (fd == -1) {
 			error = errno;
 			lua_pushnil(L);
 			lua_pushinteger(L, error);
-			free(fptr);
 			return 2;
 		}
 	}
@@ -2569,7 +2553,6 @@ static int sysutil_lockfile(lua_State * L)
 			close(fd);
 			lua_pushnil(L);
 			lua_pushinteger(L, error);
-			free(fptr);
 			return 2;
 		}
 
@@ -2581,30 +2564,23 @@ static int sysutil_lockfile(lua_State * L)
 			close(fd);
 			lua_pushnil(L);
 			lua_pushinteger(L, ETIMEDOUT);
-			free(fptr);
 			return 2;
 		}
 
-		nowt.tv_sec = 0; nowt.tv_nsec = 200 * 1000000;
+		nowt.tv_sec = 0;
+		nowt.tv_nsec = 200 * 1000000;
 		nanosleep(&nowt, NULL);
 	}
 
-	if (fptr && msglen > 0) {
-		struct stat st;
-		st.st_size = 0;
-		if (fptr[0] == 0x1b) {
-			ftruncate(fd, 0);
+	msgptr = sysutil_isstring(L, ntop, 2, &msglen);
+	if (msgptr != NULL && msglen > 0) {
+		if (ftruncate(fd, 0) == 0)
 			lseek(fd, 0, SEEK_SET);
-		} else if (fstat(fd, &st) == 0 && st.st_size >= 65536) {
-			ftruncate(fd, 128);
-			lseek(fd, 0, SEEK_END);
-		}
-		if (write(fd, fptr, msglen) == (ssize_t) msglen) {
+		if (write(fd, msgptr, msglen) == (ssize_t) msglen) {
 			fsync(fd);
 		}
 	}
 
-	free(fptr);
 	lua_pushinteger(L, fd);
 	return 1;
 }
@@ -5977,7 +5953,9 @@ int luaopen_sysutil(lua_State * L)
 	SYSCON_ADD(L, ntop, SIGPIPE);
 	SYSCON_ADD(L, ntop, SIGALRM);
 	SYSCON_ADD(L, ntop, SIGTERM);
+#ifdef SIGSTKFLT
 	SYSCON_ADD(L, ntop, SIGSTKFLT);
+#endif
 	SYSCON_ADD(L, ntop, SIGCHLD);
 	SYSCON_ADD(L, ntop, SIGCONT);
 	SYSCON_ADD(L, ntop, SIGSTOP);
