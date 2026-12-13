@@ -47,6 +47,8 @@
 #include <sys/random.h>
 #include <sys/utsname.h>
 #include <sys/mount.h>
+#include <sys/vfs.h>
+#include <sys/statvfs.h>
 #include <endian.h>
 #include <net/if.h>
 #include <glob.h> /* request for glob function */
@@ -4464,6 +4466,109 @@ static int sysutil_stat(lua_State * L)
 	return 1;
 }
 
+static int sysutil_statvfs(lua_State * L)
+{
+	const char * fpath;
+	int ntop, ret;
+
+	ntop = lua_gettop(L);
+	fpath = sysutil_isstring(L, ntop, 1, NULL);
+	if (fpath == NULL || *fpath == '\0') {
+		lua_pushnil(L);
+		lua_pushinteger(L, EINVAL);
+		return 2;
+	}
+
+	if (ntop >= 2 && lua_toboolean(L, 2)) {
+		struct statfs fst;
+
+		memset(&fst, 0, sizeof(fst));
+		ret = statfs(fpath, &fst);
+		if (ret < 0)
+			goto error;
+
+		lua_createtable(L, 0, 10);
+		ntop = lua_gettop(L);
+
+		sysutil_push_uint(L, 0x0FFFFFFFFull & (uint64_t) fst.f_type);
+		lua_setfield(L, ntop, "f_type");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_bsize);
+		lua_setfield(L, ntop, "f_bsize");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_blocks);
+		lua_setfield(L, ntop, "f_blocks");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_bfree);
+		lua_setfield(L, ntop, "f_bfree");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_bavail);
+		lua_setfield(L, ntop, "f_bavail");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_files);
+		lua_setfield(L, ntop, "f_files");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_ffree);
+		lua_setfield(L, ntop, "f_ffree");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_frsize);
+		lua_setfield(L, ntop, "f_frsize");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_namelen);
+		lua_setfield(L, ntop, "f_namelen");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_flags);
+		lua_setfield(L, ntop, "f_flags");
+	} else {
+		struct statvfs fst;
+
+		memset(&fst, 0, sizeof(fst));
+		ret = statvfs(fpath, &fst);
+		if (ret < 0)
+			goto error;
+
+		lua_createtable(L, 0, 10);
+		ntop = lua_gettop(L);
+
+		sysutil_push_uint(L, (uint64_t) fst.f_frsize);
+		lua_setfield(L, ntop, "f_frsize");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_bsize);
+		lua_setfield(L, ntop, "f_bsize");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_blocks);
+		lua_setfield(L, ntop, "f_blocks");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_bfree);
+		lua_setfield(L, ntop, "f_bfree");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_bavail);
+		lua_setfield(L, ntop, "f_bavail");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_files);
+		lua_setfield(L, ntop, "f_files");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_ffree);
+		lua_setfield(L, ntop, "f_ffree");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_fsid);
+		lua_setfield(L, ntop, "f_fsid");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_namemax);
+		lua_setfield(L, ntop, "f_namemax");
+
+		sysutil_push_uint(L, (uint64_t) fst.f_flag);
+		lua_setfield(L, ntop, "f_flag");
+	}
+	return 1;
+
+error:
+	ret = errno;
+	lua_pushnil(L);
+	lua_pushinteger(L, ret);
+	return 2;
+}
+
 static int sysutil_strerror(lua_State * L)
 {
 	char errmsg[192];
@@ -5423,6 +5528,7 @@ static const luaL_Reg sysutil_regs[] = {
 	{ "socketpair",     sysutil_socketpair },
 	{ "socktime",       sysutil_socktime },
 	{ "stat",           sysutil_stat },
+	{ "statvfs",        sysutil_statvfs },
 	{ "strerror",       sysutil_strerror },
 	{ "symlink",        sysutil_symlink },
 	{ "sync",           sysutil_sync },
