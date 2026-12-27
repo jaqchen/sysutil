@@ -16,26 +16,54 @@ MAKEFLAGS += -r -R
 CC        ?= gcc
 STRIP     ?= strip
 
-CFLAGS    := -Wall -Wno-unused-result -fPIC -D_GNU_SOURCE -ggdb -O2
-CFLAGS    += -fno-omit-frame-pointer -fvisibility=hidden -I. $(if $(LUA_INCDIR),-I$(LUA_INCDIR)) $(EXTRA_CFLAGS)
-LDFLAGS   := -lpthread
-TARGETS    = apputil.o base64.o sysutil.so sysutil.o zsha256_util.o zsha256_test.o zsha256
+# Lua interpreter used by `make tests`, and installation layout.
+LUA          ?= lua5.1
+LUA_VERSION  ?= 5.1
+PREFIX       ?= /usr/local
+LUA_LIBDIR   ?= $(PREFIX)/lib/lua/$(LUA_VERSION)
+LUA_SHAREDIR ?= $(PREFIX)/share/lua/$(LUA_VERSION)
+DESTDIR      ?=
+INSTALL      ?= install
 
-.PHONY: all clean
+# Optional CFLAGS supplied by the caller (e.g. LuaRocks) are preserved.
+CFLAGS ?=
+override CFLAGS += -Wall -Wno-unused-result -fPIC -D_GNU_SOURCE -ggdb -O2
+override CFLAGS += -fno-omit-frame-pointer -fvisibility=hidden -I. \
+	$(if $(LUA_INCDIR),-I$(LUA_INCDIR)) $(EXTRA_CFLAGS)
+LDLIBS   := -lpthread
+TARGETS   = apputil.o base64.o sysutil.so sysutil.o zsha256_util.o zsha256_test.o zsha256
+
+.PHONY: all clean install uninstall tests test dist
 all: $(TARGETS)
 
 sysutil.so: sysutil.o apputil.o zsha256_util.o base64.o
-	$(CC) -shared -o $@ $^ -lpthread
+	$(CC) -shared -o $@ $^ $(LDFLAGS) $(LDLIBS)
 	$(STRIP) -s $@
 
 zsha256: zsha256_test.o zsha256_util.o apputil.o
-	$(CC) -o $@ $^ $(LDFLAGS)
+	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
 %.o: %.c apputil.h
 	$(CC) -c $(CFLAGS) -o $@ $<
 
-install:
-	@true
+install: sysutil.so sysutil/cgroup.lua
+	$(INSTALL) -d "$(DESTDIR)$(LUA_LIBDIR)"
+	$(INSTALL) -m 755 sysutil.so "$(DESTDIR)$(LUA_LIBDIR)/sysutil.so"
+	$(INSTALL) -d "$(DESTDIR)$(LUA_SHAREDIR)/sysutil"
+	$(INSTALL) -m 644 sysutil/cgroup.lua \
+		"$(DESTDIR)$(LUA_SHAREDIR)/sysutil/cgroup.lua"
+
+uninstall:
+	rm -f "$(DESTDIR)$(LUA_LIBDIR)/sysutil.so"
+	rm -f "$(DESTDIR)$(LUA_SHAREDIR)/sysutil/cgroup.lua"
+
+tests test: sysutil.so
+	@LUA="$(LUA)" LUA_CPATH="./?.so;;" \
+		LUA_PATH="./tests/?.lua;./?.lua;;" \
+		$(LUA) tests/run.lua
+
+dist:
+	./scripts/make-release.sh
 
 clean:
 	rm -rf *.o $(TARGETS)

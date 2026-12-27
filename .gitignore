@@ -10,6 +10,7 @@
 *.rock
 /lua_modules/
 *.src.rock
+/dist/
 
 /.ft-compiled
 /.ft-prepared
