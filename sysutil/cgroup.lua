@@ -3,7 +3,7 @@
 --
 
 local U = require 'sysutil'
-local C = require 'sysutil.syscon'
+local C = U
 
 local CGROUP_PATH_MAX = 512
 
