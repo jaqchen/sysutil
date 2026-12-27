@@ -1,0 +1,29 @@
+sysutil
+Copyright 2022 Ye Jiaqiang <yejq.jiaqiang@gmail.com>
+
+This project is released under the Apache License, Version 2.0. See LICENSE
+for the full license text.
+
+Third-party and adapted code
+============================
+
+base64.c and openwrt_base64.h
+-----------------------------
+
+These files implement the Base64 functions used by sysutil.base64. They are
+derived from libubox/OpenWrt (Copyright (C) 2015 Felix Fietkau
+<nbd@openwrt.org>) and from the OpenBSD Base64 implementation, which carries
+the notice of the Internet Software Consortium (Copyright (c) 1996 by
+Internet Software Consortium). The permission notice and warranty disclaimer
+for this code are included at the top of base64.c and openwrt_base64.h. The
+terms are an ISC-style permissive license, separate from the Apache License
+that covers the rest of the project.
+
+zsha256_util.c and zsha256_util.h
+---------------------------------
+
+The SHA-256 implementation states that it was adapted from
+https://blog.csdn.net/maxzero/article/details/81773443. The attribution
+notice and the Apache License header are retained in those source files.
+
+End of NOTICE
