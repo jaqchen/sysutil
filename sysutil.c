@@ -16,6 +16,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/types.h>
@@ -199,9 +200,13 @@ static int sysutil_pushaddr(lua_State * L, char * addr, socklen_t sock_len, int 
 {
 	char str_a[96];
 	lua_Integer port;
+	sa_family_t family;
 
-	switch (sock_len) {
-	case sizeof(struct sockaddr_in): {
+	if (sock_len < sizeof(sa_family_t))
+		return numret;
+	family = ((struct sockaddr *) addr)->sa_family;
+
+	if (family == AF_INET && sock_len >= sizeof(struct sockaddr_in)) {
 		struct sockaddr_in * p;
 
 		p = (struct sockaddr_in *) addr;
@@ -213,7 +218,7 @@ static int sysutil_pushaddr(lua_State * L, char * addr, socklen_t sock_len, int 
 		return numret + 2;
 	}
 
-	case sizeof(struct sockaddr_in6): {
+	if (family == AF_INET6 && sock_len >= sizeof(struct sockaddr_in6)) {
 		struct sockaddr_in6 * p;
 
 		p = (struct sockaddr_in6 *) addr;
@@ -225,20 +230,31 @@ static int sysutil_pushaddr(lua_State * L, char * addr, socklen_t sock_len, int 
 		return numret + 2;
 	}
 
-	case sizeof(struct sockaddr_un): {
+	if (family == AF_UNIX) {
 		struct sockaddr_un * p;
+		char path[sizeof(p->sun_path) + 1];
+		size_t path_length, offset;
 
 		p = (struct sockaddr_un *) addr;
-		if (p->sun_path[0] == '\0')
-			lua_pushstring(L, &p->sun_path[1]);
+		offset = offsetof(struct sockaddr_un, sun_path);
+		if (sock_len <= offset)
+			return numret;
+		path_length = (size_t) (sock_len - offset);
+		if (path_length > sizeof(path) - 1)
+			path_length = sizeof(path) - 1;
+		memset(path, 0, sizeof(path));
+		memcpy(path, p->sun_path, path_length);
+		if (path[0] == '\0') {
+			if (path_length <= 1)
+				return numret;
+			lua_pushstring(L, &path[1]);
+		}
 		else
-			lua_pushstring(L, p->sun_path);
+			lua_pushstring(L, path);
 		return numret + 1;
 	}
 
-	default:
-		return numret;
-	}
+	return numret;
 }
 
 static int sysutil_accept(lua_State * L)
@@ -1610,7 +1626,7 @@ static int sysutil_execvp(lua_State * L)
 			const char * arg;
 
 			lua_pushinteger(L, idx);
-			lua_gettable(L, 2);
+			lua_gettable(L, 1);
 			if (lua_type(L, -1) != LUA_TSTRING)
 				break;
 
@@ -2594,7 +2610,8 @@ static int sysutil_lseek(lua_State * L)
 	int pfd, where, ntop;
 
 	offs = 0;
-	pfd = where = -1;
+	where = SEEK_SET;
+	pfd = -1;
 	ntop = lua_gettop(L);
 	if (ntop <= 0) {
 		lua_pushnil(L);
@@ -3050,7 +3067,8 @@ static int sysutil_nslookup(lua_State * L)
 				}
 			}
 			if (isdup == 0) {
-				strncpy(addr_list[num], addr, sizeof(addr) - 1);
+				snprintf(addr_list[num], sizeof(addr_list[num]),
+					"%s", addr);
 				num++;
 			}
 		}
@@ -3927,15 +3945,21 @@ static int sysutil_setname(lua_State * L)
 	tend = sizeof(thname) - 1;
 	strncpy(thname, tname, tend);
 	thname[tend] = '\0';
-	if (ntop >= 2 && lua_toboolean(L, 2))
+	if (ntop >= 2 && lua_toboolean(L, 2)) {
 		ret = pthread_setname_np(pthread_self(), thname);
-	else
+		if (ret != 0) {
+			lua_pushnil(L);
+			lua_pushinteger(L, ret);
+			return 2;
+		}
+	} else {
 		ret = prctl(PR_SET_NAME, (unsigned long) thname, 0, 0, 0);
-	if (ret != 0) {
-		ret = errno;
-		lua_pushnil(L);
-		lua_pushinteger(L, ret);
-		return 2;
+		if (ret != 0) {
+			ret = errno;
+			lua_pushnil(L);
+			lua_pushinteger(L, ret);
+			return 2;
+		}
 	}
 
 	lua_pushinteger(L, ret);
@@ -4815,9 +4839,8 @@ static int sysutil_tcpcheck(lua_State * L)
 
 	rval = system_tcpconn(hostip, portn, NULL, NULL, timeo);
 	if (rval != EADDRNOTAVAIL) {
-		lua_pushnil(L);
 		lua_pushinteger(L, rval);
-		return 2;
+		return 1;
 	}
 
 	a_info = NULL;
@@ -4825,9 +4848,8 @@ static int sysutil_tcpcheck(lua_State * L)
 	if (rval != 0) {
 		if (a_info != NULL)
 			freeaddrinfo(a_info);
-		lua_pushnil(L);
 		lua_pushinteger(L, rval);
-		return 2;
+		return 1;
 	}
 
 	rval = EADDRNOTAVAIL;
@@ -5273,8 +5295,15 @@ static int sysutil_waitpid(lua_State * L)
 
 	luai = 0;
 	ntop = lua_gettop(L);
-	if (sysutil_isinteger(L, ntop, 1, &luai))
-		pid = (pid_t) luai;
+	if (ntop >= 1 && lua_type(L, 1) != LUA_TNIL) {
+		if (sysutil_isinteger(L, ntop, 1, &luai))
+			pid = (pid_t) luai;
+		else {
+			lua_pushnil(L);
+			lua_pushinteger(L, EINVAL);
+			return 2;
+		}
+	}
 	if (ntop >= 2 && lua_toboolean(L, 2))
 		nohang = WNOHANG;
 
@@ -6156,6 +6185,30 @@ int luaopen_sysutil(lua_State * L)
 	SYSCON_ADD(L, ntop, MS_UNBINDABLE);
 	SYSCON_ADD(L, ntop, MS_MOVE);
 	SYSCON_ADD(L, ntop, MS_REMOUNT);
+
+	/* access(2) mode bits */
+	SYSCON_ADD(L, ntop, F_OK);
+	SYSCON_ADD(L, ntop, R_OK);
+	SYSCON_ADD(L, ntop, W_OK);
+	SYSCON_ADD(L, ntop, X_OK);
+
+	/* resource limit selectors for getrlimit(2)/setrlimit(2) */
+	SYSCON_ADD(L, ntop, RLIMIT_CPU);
+	SYSCON_ADD(L, ntop, RLIMIT_FSIZE);
+	SYSCON_ADD(L, ntop, RLIMIT_DATA);
+	SYSCON_ADD(L, ntop, RLIMIT_STACK);
+	SYSCON_ADD(L, ntop, RLIMIT_CORE);
+	SYSCON_ADD(L, ntop, RLIMIT_RSS);
+	SYSCON_ADD(L, ntop, RLIMIT_NPROC);
+	SYSCON_ADD(L, ntop, RLIMIT_NOFILE);
+	SYSCON_ADD(L, ntop, RLIMIT_MEMLOCK);
+	SYSCON_ADD(L, ntop, RLIMIT_AS);
+	SYSCON_ADD(L, ntop, RLIMIT_LOCKS);
+	SYSCON_ADD(L, ntop, RLIMIT_SIGPENDING);
+	SYSCON_ADD(L, ntop, RLIMIT_MSGQUEUE);
+	SYSCON_ADD(L, ntop, RLIMIT_NICE);
+	SYSCON_ADD(L, ntop, RLIMIT_RTPRIO);
+	SYSCON_ADD(L, ntop, RLIMIT_RTTIME);
 
 	/* error constants */
 	SYSCON_ADD(L, ntop, EPERM);
